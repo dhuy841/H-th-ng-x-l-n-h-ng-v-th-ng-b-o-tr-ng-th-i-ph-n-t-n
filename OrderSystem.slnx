@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Notification.Service/Notification.Service.csproj" />
+  <Project Path="Order.API/Order.API.csproj" />
+  <Project Path="Order.Worker/Order.Worker.csproj" />
+  <Project Path="Shared.Contracts/Shared.Contracts.csproj" />
+</Solution>
