@@ -12,11 +12,13 @@ public class OrdersController : ControllerBase
 {
     private readonly OrderDbContext _db;
     private readonly IPublishEndpoint _bus;
+    private readonly ILogger<OrdersController> _logger;
 
-    public OrdersController(OrderDbContext db, IPublishEndpoint bus)
+    public OrdersController(OrderDbContext db, IPublishEndpoint bus, ILogger<OrdersController> logger)
     {
         _db = db;
         _bus = bus;
+        _logger = logger;
     }
 
     public record CreateOrderReq(string CustomerName, List<OrderItemDto> Items);
@@ -42,6 +44,7 @@ public class OrdersController : ControllerBase
         await _db.SaveChangesAsync();
 
         await _bus.Publish(new OrderCreatedEvent(order.Id, order.CustomerName, req.Items));
+        _logger.LogInformation("Đã tiếp nhận và phát sự kiện cho đơn hàng {OrderId}.", order.Id);
 
         return Ok(order);
     }

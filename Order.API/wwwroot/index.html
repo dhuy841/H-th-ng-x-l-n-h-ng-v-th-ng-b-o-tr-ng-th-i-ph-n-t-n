@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Theo dõi đơn hàng</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color: #172033;
+      background: #f3f6fb;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 28px max(24px, calc((100% - 1120px) / 2)); color: white; background: #163b72; }
+    header h1 { margin: 0 0 6px; font-size: 25px; }
+    header p { margin: 0; color: #d7e5fa; }
+    main { max-width: 1120px; margin: 28px auto; padding: 0 20px; }
+    .card { margin-bottom: 22px; padding: 24px; border: 1px solid #e1e7f0; border-radius: 14px; background: white; box-shadow: 0 5px 18px #1c355410; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    h2 { margin: 0; font-size: 19px; }
+    label { display: block; margin-bottom: 7px; color: #47546b; font-size: 13px; font-weight: 600; }
+    input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #ccd5e2; border-radius: 8px; color: #172033; font: inherit; }
+    input:focus { outline: 3px solid #d8e8ff; border-color: #3976c5; }
+    .customer-field { max-width: 520px; margin-bottom: 22px; }
+    .product-heading, .product-row { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(105px, .75fr) minmax(140px, 1fr) 82px; align-items: end; gap: 12px; }
+    .product-heading { margin-bottom: 9px; color: #657187; font-size: 12px; font-weight: 600; }
+    .product-row { margin-bottom: 10px; }
+    .product-row button { min-height: 40px; }
+    .form-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 20px; }
+    button { min-height: 40px; padding: 9px 15px; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 650; }
+    button:disabled { cursor: not-allowed; opacity: .55; }
+    .primary { color: white; background: #2365b5; }
+    .primary:hover:not(:disabled) { background: #174f96; }
+    .secondary { color: #1d5ca7; background: #eaf2fc; }
+    .remove { color: #a33434; background: #fff0f0; }
+    .notice { min-height: 21px; margin: 14px 0 0; color: #35445c; font-size: 14px; }
+    .connection { color: #5b687d; font-size: 13px; }
+    .connection::before { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #d09418; content: ""; }
+    .connection.connected::before { background: #24945c; }
+    .connection.disconnected::before { background: #c44545; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid #edf0f5; vertical-align: top; }
+    th { color: #657187; font-size: 12px; font-weight: 650; }
+    td { font-size: 14px; }
+    .status { display: inline-block; padding: 5px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .status-0 { color: #79550a; background: #fff3cc; }
+    .status-1 { color: #1556a0; background: #e2efff; }
+    .status-2 { color: #17653e; background: #def5e8; }
+    .status-3 { color: #a42e35; background: #ffe3e4; }
+    .empty { padding: 28px 10px; color: #66748a; text-align: center; }
+    @media (max-width: 680px) {
+      header { padding: 22px 20px; }
+      main { margin-top: 18px; padding: 0 12px; }
+      .card { padding: 18px 14px; }
+      .product-heading { display: none; }
+      .product-row { grid-template-columns: 1fr 1fr; align-items: end; padding: 12px 0; border-bottom: 1px solid #edf0f5; }
+      .form-actions { flex-direction: column-reverse; }
+      .form-actions button { width: 100%; }
+      .section-heading { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hệ thống theo dõi đơn hàng</h1>
+    <p>Tạo đơn hàng và cập nhật trạng thái theo thời gian thực.</p>
+  </header>
+  <main>
+    <section class="card" aria-labelledby="create-heading">
+      <div class="section-heading"><h2 id="create-heading">Tạo đơn hàng</h2></div>
+      <form id="order-form">
+        <div class="customer-field">
+          <label for="customer-name">Tên khách hàng</label>
+          <input id="customer-name" name="customerName" maxlength="150" required placeholder="Nhập tên khách hàng">
+        </div>
+        <div class="product-heading" aria-hidden="true">
+          <span>Tên sản phẩm</span><span>Số lượng</span><span>Đơn giá (đồng)</span><span></span>
+        </div>
+        <div id="product-list"></div>
+        <div class="form-actions">
+          <button class="secondary" id="add-product" type="button">+ Thêm sản phẩm</button>
+          <button class="primary" id="submit-order" type="submit">Đặt hàng</button>
+        </div>
+        <p class="notice" id="form-message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="orders-heading">
+      <div class="section-heading">
+        <h2 id="orders-heading">Danh sách đơn hàng</h2>
+        <span class="connection" id="connection-status">Đang kết nối thông báo…</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Mã đơn hàng</th><th>Khách hàng</th><th>Sản phẩm</th><th>Ngày tạo</th><th>Trạng thái</th></tr>
+          </thead>
+          <tbody id="orders-body"><tr><td class="empty" colspan="5">Đang tải đơn hàng…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="notice" id="list-message" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById("order-form");
+    const productList = document.getElementById("product-list");
+    const formMessage = document.getElementById("form-message");
+    const listMessage = document.getElementById("list-message");
+    const ordersBody = document.getElementById("orders-body");
+    const connectionStatus = document.getElementById("connection-status");
+    const statusLabels = ["Chờ xử lý", "Đang xử lý", "Hoàn thành", "Thất bại"];
+
+    function addProductRow() {
+      const row = document.createElement("div");
+      row.className = "product-row";
+      row.innerHTML = `
+        <div><label>Tên sản phẩm</label><input class="product-name" maxlength="150" required placeholder="Ví dụ: Bàn phím"></div>
+        <div><label>Số lượng</label><input class="product-quantity" type="number" min="1" step="1" required value="1"></div>
+        <div><label>Đơn giá (đồng)</label><input class="product-price" type="number" min="0" step="1" required placeholder="0"></div>
+        <button class="remove" type="button" aria-label="Xóa sản phẩm">Xóa</button>`;
+      productList.appendChild(row);
+    }
+
+    document.getElementById("add-product").addEventListener("click", addProductRow);
+    productList.addEventListener("click", event => {
+      if (event.target.closest(".remove")) {
+        const row = event.target.closest(".product-row");
+        if (productList.children.length > 1) row.remove();
+        else {
+          row.querySelector(".product-name").value = "";
+          row.querySelector(".product-quantity").value = "1";
+          row.querySelector(".product-price").value = "";
+        }
+      }
+    });
+    addProductRow();
+
+    function showMessage(element, text, isError) {
+      element.textContent = text;
+      element.style.color = isError ? "#a42e35" : "";
+    }
+
+    async function refreshOrders() {
+      try {
+        const response = await fetch("/orders", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Lỗi HTTP ${response.status}`);
+        const orders = await response.json();
+        orders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        ordersBody.replaceChildren();
+        if (orders.length === 0) {
+          const row = document.createElement("tr");
+          row.innerHTML = '<td class="empty" colspan="5">Chưa có đơn hàng nào.</td>';
+          ordersBody.appendChild(row);
+          showMessage(listMessage, "", false);
+          return;
+        }
+
+        for (const order of orders) {
+          const row = document.createElement("tr");
+          const products = (order.items || []).map(item =>
+            `${item.productName} × ${item.quantity} — ${new Intl.NumberFormat("vi-VN").format(item.unitPrice)} đ`
+          ).join("\n");
+          const status = Number(order.status);
+          const cells = [
+            order.id,
+            order.customerName,
+            products,
+            order.createdAt ? new Date(order.createdAt).toLocaleString("vi-VN") : "",
+            statusLabels[status] || "Không xác định"
+          ];
+          for (let index = 0; index < cells.length; index++) {
+            const cell = document.createElement("td");
+            cell.textContent = cells[index] ?? "";
+            if (index === 2) cell.style.whiteSpace = "pre-line";
+            if (index === 4) {
+              const badge = document.createElement("span");
+              badge.className = `status status-${status}`;
+              badge.textContent = cells[index];
+              cell.replaceChildren(badge);
+            }
+            row.appendChild(cell);
+          }
+          ordersBody.appendChild(row);
+        }
+        showMessage(listMessage, "", false);
+      } catch (error) {
+        console.error("Không thể tải danh sách đơn hàng:", error);
+        showMessage(listMessage, "Không thể tải đơn hàng. Hãy kiểm tra Order API.", true);
+      }
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const items = [...productList.querySelectorAll(".product-row")].map(row => ({
+        productName: row.querySelector(".product-name").value.trim(),
+        quantity: Number(row.querySelector(".product-quantity").value),
+        unitPrice: Number(row.querySelector(".product-price").value)
+      }));
+      if (items.some(item => !item.productName || !Number.isInteger(item.quantity) || item.quantity < 1 || item.unitPrice < 0)) {
+        showMessage(formMessage, "Vui lòng kiểm tra tên sản phẩm, số lượng và đơn giá.", true);
+        return;
+      }
+
+      const submitButton = document.getElementById("submit-order");
+      submitButton.disabled = true;
+      try {
+        const response = await fetch("/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ customerName: document.getElementById("customer-name").value.trim(), items })
+        });
+        if (!response.ok) {
+          const details = await response.text();
+          throw new Error(details || `Lỗi HTTP ${response.status}`);
+        }
+        const order = await response.json();
+        showMessage(formMessage, `Đã đặt đơn hàng ${order.id}.`, false);
+        document.getElementById("customer-name").value = "";
+        productList.replaceChildren();
+        addProductRow();
+        await refreshOrders();
+      } catch (error) {
+        console.error("Không thể tạo đơn hàng:", error);
+        showMessage(formMessage, "Đặt hàng không thành công. Hãy kiểm tra thông tin và thử lại.", true);
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    refreshOrders();
+    window.setInterval(refreshOrders, 2000);
+
+    if (window.signalR) {
+      const connection = new signalR.HubConnectionBuilder()
+        .withUrl("http://localhost:5007/orderHub")
+        .withAutomaticReconnect()
+        .build();
+      connection.on("OrderStatusChanged", update => {
+        console.info(`Đơn hàng ${update.orderId} đã cập nhật: ${statusLabels[Number(update.status)] || "Không xác định"}.`);
+        refreshOrders();
+      });
+      connection.onreconnecting(() => {
+        connectionStatus.textContent = "Đang kết nối lại thông báo…";
+        connectionStatus.className = "connection";
+      });
+      connection.onreconnected(() => {
+        connectionStatus.textContent = "Đã kết nối thông báo thời gian thực";
+        connectionStatus.className = "connection connected";
+      });
+
+      async function connectToNotifications() {
+        try {
+          await connection.start();
+          connectionStatus.textContent = "Đã kết nối thông báo thời gian thực";
+          connectionStatus.className = "connection connected";
+          console.info("Đã kết nối dịch vụ thông báo.");
+        } catch (error) {
+          connectionStatus.textContent = "Chưa kết nối được thông báo; vẫn tự làm mới mỗi 2 giây";
+          connectionStatus.className = "connection disconnected";
+          console.warn("Không thể kết nối dịch vụ thông báo; sẽ thử lại.", error);
+          window.setTimeout(connectToNotifications, 5000);
+        }
+      }
+      connectToNotifications();
+    } else {
+      connectionStatus.textContent = "Không tải được SignalR; danh sách vẫn tự làm mới mỗi 2 giây";
+      connectionStatus.className = "connection disconnected";
+      console.warn("Không tải được thư viện SignalR.");
+    }
+  </script>
+</body>
+</html>

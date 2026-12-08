@@ -12,7 +12,11 @@ builder.Services.AddDbContext<OrderDbContext>(options => options.UseSqlite($"Dat
 builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<OrderCreatedConsumer>();
-    x.UsingRabbitMq((context, cfg) => cfg.Host("localhost"));
+    x.UsingRabbitMq((context, cfg) =>
+    {
+        cfg.Host("localhost");
+        cfg.ConfigureEndpoints(context);
+    });
 });
 
 var host = builder.Build();

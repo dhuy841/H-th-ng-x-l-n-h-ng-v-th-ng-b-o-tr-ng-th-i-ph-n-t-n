@@ -7,6 +7,7 @@ namespace Order.Worker;
 
 public class OrderCreatedConsumer(
     OrderDbContext db,
+    IPublishEndpoint publishEndpoint,
     ILogger<OrderCreatedConsumer> logger) : IConsumer<OrderCreatedEvent>
 {
     public async Task Consume(ConsumeContext<OrderCreatedEvent> context)
@@ -17,13 +18,14 @@ public class OrderCreatedConsumer(
 
         if (order is null)
         {
-            logger.LogWarning("Order {OrderId} was not found; the event will be ignored.", context.Message.OrderId);
+            logger.LogWarning("Không tìm thấy đơn hàng {OrderId}; bỏ qua sự kiện.", context.Message.OrderId);
             return;
         }
 
         order.Status = OrderStatus.Processing;
         await db.SaveChangesAsync(context.CancellationToken);
-        logger.LogInformation("Order {OrderId} is processing.", order.Id);
+        await PublishStatusChanged(order);
+        logger.LogInformation("Đơn hàng {OrderId} đang được xử lý.", order.Id);
 
         await Task.Delay(TimeSpan.FromSeconds(5), context.CancellationToken);
 
@@ -32,6 +34,23 @@ public class OrderCreatedConsumer(
             : OrderStatus.Completed;
 
         await db.SaveChangesAsync(context.CancellationToken);
-        logger.LogInformation("Order {OrderId} finished with status {Status}.", order.Id, order.Status);
+        await PublishStatusChanged(order);
+        logger.LogInformation(
+            "Đơn hàng {OrderId} kết thúc với trạng thái {Status}.",
+            order.Id,
+            GetStatusLabel(order.Status));
     }
+
+    private Task PublishStatusChanged(OrderEntity order)
+        => publishEndpoint.Publish(
+            new OrderStatusChangedEvent(order.Id, order.CustomerName, order.Status));
+
+    private static string GetStatusLabel(OrderStatus status) => status switch
+    {
+        OrderStatus.Pending => "Chờ xử lý",
+        OrderStatus.Processing => "Đang xử lý",
+        OrderStatus.Completed => "Hoàn thành",
+        OrderStatus.Failed => "Thất bại",
+        _ => "Không xác định"
+    };
 }
