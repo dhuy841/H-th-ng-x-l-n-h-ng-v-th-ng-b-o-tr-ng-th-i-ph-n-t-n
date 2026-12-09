@@ -16,6 +16,8 @@ Client → Order API → RabbitMQ → Order Worker → RabbitMQ → Notification
 4. Notification Service nhận các sự kiện cập nhật, kiểm tra đơn trong `orders.db` và gửi thông báo SignalR tới các Client đang kết nối.
 5. Giao diện web nghe SignalR để cập nhật tức thời và tự tải lại danh sách mỗi 2 giây để dự phòng.
 
+Các chuyển trạng thái được kiểm tra tập trung: `Pending → Processing → Completed/Failed`. Cập nhật trùng hoặc không đúng luồng bị bỏ qua và ghi cảnh báo; trạng thái được bảo vệ khi cập nhật đồng thời. API phát sự kiện trạng thái `Pending` sau khi lưu đơn để giao diện hiển thị đầy đủ tiến trình.
+
 | Giá trị | Trạng thái |
 | ---: | --- |
 | 0 | Chờ xử lý |

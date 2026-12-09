@@ -43,6 +43,7 @@ public class OrdersController : ControllerBase
         _db.Orders.Add(order);
         await _db.SaveChangesAsync();
 
+        await _bus.Publish(new OrderStatusChangedEvent(order.Id, order.CustomerName, order.Status));
         await _bus.Publish(new OrderCreatedEvent(order.Id, order.CustomerName, req.Items));
         _logger.LogInformation("Đã tiếp nhận và phát sự kiện cho đơn hàng {OrderId}.", order.Id);
 

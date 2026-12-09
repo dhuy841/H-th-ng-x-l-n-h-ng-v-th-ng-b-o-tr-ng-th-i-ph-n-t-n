@@ -14,13 +14,25 @@ public sealed class OrderStatusChangedConsumer(
 {
     public async Task Consume(ConsumeContext<OrderStatusChangedEvent> context)
     {
-        var exists = await db.Orders
+        var order = await db.Orders
             .AsNoTracking()
-            .AnyAsync(order => order.Id == context.Message.OrderId, context.CancellationToken);
+            .Where(order => order.Id == context.Message.OrderId)
+            .Select(order => new { order.Status })
+            .FirstOrDefaultAsync(context.CancellationToken);
 
-        if (!exists)
+        if (order is null)
         {
             logger.LogWarning("Không tìm thấy đơn hàng {OrderId} trong cơ sở dữ liệu.", context.Message.OrderId);
+            return;
+        }
+
+        if (order.Status != context.Message.Status)
+        {
+            logger.LogWarning(
+                "Bỏ qua thông báo trạng thái cũ hoặc không khớp của đơn hàng {OrderId}: sự kiện {EventStatus}, cơ sở dữ liệu {DatabaseStatus}.",
+                context.Message.OrderId,
+                GetStatusLabel(context.Message.Status),
+                GetStatusLabel(order.Status));
             return;
         }
 
