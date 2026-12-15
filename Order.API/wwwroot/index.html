@@ -10,12 +10,19 @@
       color-scheme: light;
       font-family: Inter, "Segoe UI", Arial, sans-serif;
       color: #172033;
-      background: #f3f6fb;
+      background: #f2f6fb;
       font-synthesis: none;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; }
-    header { padding: 28px max(24px, calc((100% - 1120px) / 2)); color: white; background: #163b72; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 12% 0%, #dceafe 0, transparent 36%),
+        radial-gradient(ellipse at 92% 18%, #e6e9ff 0, transparent 28%),
+        linear-gradient(180deg, #f5f8fc 0%, #edf3f9 100%);
+    }
+    header { padding: 28px max(24px, calc((100% - 1120px) / 2)); color: white; background: linear-gradient(120deg, #153b70, #1d568f); }
     header h1 { margin: 0 0 6px; font-size: 25px; }
     header p { margin: 0; color: #d7e5fa; }
     main { max-width: 1120px; margin: 28px auto; padding: 0 20px; }

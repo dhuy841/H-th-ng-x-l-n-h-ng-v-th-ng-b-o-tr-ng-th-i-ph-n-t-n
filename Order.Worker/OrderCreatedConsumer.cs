@@ -27,7 +27,6 @@ public class OrderCreatedConsumer(
             return;
         }
 
-        await PublishStatusChanged(order);
         logger.LogInformation("Đơn hàng {OrderId} đang được xử lý.", order.Id);
 
         await Task.Delay(TimeSpan.FromSeconds(5), context.CancellationToken);
@@ -41,16 +40,11 @@ public class OrderCreatedConsumer(
             return;
         }
 
-        await PublishStatusChanged(order);
         logger.LogInformation(
             "Đơn hàng {OrderId} kết thúc với trạng thái {Status}.",
             order.Id,
             GetStatusLabel(order.Status));
     }
-
-    private Task PublishStatusChanged(OrderEntity order)
-        => publishEndpoint.Publish(
-            new OrderStatusChangedEvent(order.Id, order.CustomerName, order.Status));
 
     private async Task<bool> TryTransitionAsync(
         OrderEntity order,
@@ -72,6 +66,9 @@ public class OrderCreatedConsumer(
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            await publishEndpoint.Publish(
+                new OrderStatusChangedEvent(order.Id, order.CustomerName, order.Status),
+                cancellationToken);
             return true;
         }
         catch (DbUpdateConcurrencyException)
