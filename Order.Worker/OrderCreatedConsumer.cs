@@ -7,7 +7,6 @@ namespace Order.Worker;
 
 public class OrderCreatedConsumer(
     OrderDbContext db,
-    IPublishEndpoint publishEndpoint,
     ILogger<OrderCreatedConsumer> logger) : IConsumer<OrderCreatedEvent>
 {
     public async Task Consume(ConsumeContext<OrderCreatedEvent> context)
@@ -22,7 +21,7 @@ public class OrderCreatedConsumer(
             return;
         }
 
-        if (!await TryTransitionAsync(order, OrderStatus.Processing, context.CancellationToken))
+        if (!await TryTransitionAsync(order, OrderStatus.Processing, context))
         {
             return;
         }
@@ -35,7 +34,7 @@ public class OrderCreatedConsumer(
             ? OrderStatus.Failed
             : OrderStatus.Completed;
 
-        if (!await TryTransitionAsync(order, finalStatus, context.CancellationToken))
+        if (!await TryTransitionAsync(order, finalStatus, context))
         {
             return;
         }
@@ -49,7 +48,7 @@ public class OrderCreatedConsumer(
     private async Task<bool> TryTransitionAsync(
         OrderEntity order,
         OrderStatus nextStatus,
-        CancellationToken cancellationToken)
+        ConsumeContext<OrderCreatedEvent> context)
     {
         if (!OrderStatusTransitions.IsValid(order.Status, nextStatus))
         {
@@ -65,11 +64,7 @@ public class OrderCreatedConsumer(
         order.Status = nextStatus;
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
-            await publishEndpoint.Publish(
-                new OrderStatusChangedEvent(order.Id, order.CustomerName, order.Status),
-                cancellationToken);
-            return true;
+            await db.SaveChangesAsync(context.CancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -80,6 +75,24 @@ public class OrderCreatedConsumer(
                 GetStatusLabel(nextStatus));
             return false;
         }
+
+        var reason = nextStatus switch
+        {
+            OrderStatus.Completed => "Order processed successfully",
+            OrderStatus.Failed => "Quantity exceeds limit (> 10)",
+            _ => null
+        };
+        var statusChangedEvent = new OrderStatusChangedEvent(
+            order.Id,
+            currentStatus,
+            nextStatus,
+            DateTime.UtcNow,
+            reason);
+
+        await context.Publish(statusChangedEvent, context.CancellationToken);
+        Console.WriteLine(
+            $"[Event Published] OrderStatusChangedEvent: {order.Id} | {currentStatus} -> {nextStatus}");
+        return true;
     }
 
     private static string GetStatusLabel(OrderStatus status) => status switch

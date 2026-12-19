@@ -13,8 +13,9 @@ public sealed class OrderStatusChangedConsumer(
     {
         await hub.Clients.All.SendAsync("OrderStatusChanged", context.Message, context.CancellationToken);
         logger.LogInformation(
-            "Đã gửi thông báo đơn hàng {OrderId}: {Status}.",
+            "Đã gửi thông báo đơn hàng {OrderId}: {OldStatus} -> {NewStatus}.",
             context.Message.OrderId,
-            context.Message.Status);
+            context.Message.OldStatus,
+            context.Message.NewStatus);
     }
 }

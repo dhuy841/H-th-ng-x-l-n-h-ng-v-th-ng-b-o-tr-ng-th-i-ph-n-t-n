@@ -22,4 +22,9 @@ public record OrderItemDto(string ProductName, int Quantity, decimal UnitPrice);
 
 public record OrderCreatedEvent(Guid OrderId, string CustomerName, List<OrderItemDto> Items);
 
-public record OrderStatusChangedEvent(Guid OrderId, string CustomerName, OrderStatus Status);
+public record OrderStatusChangedEvent(
+    Guid OrderId,
+    OrderStatus OldStatus,
+    OrderStatus NewStatus,
+    DateTime ChangedAt,
+    string? Reason = null);
