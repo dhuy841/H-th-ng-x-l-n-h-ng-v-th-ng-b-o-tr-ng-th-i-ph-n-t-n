@@ -87,7 +87,8 @@ public class OrderCreatedConsumer(
             currentStatus,
             nextStatus,
             DateTime.UtcNow,
-            reason);
+            reason,
+            order.CustomerName);
 
         await context.Publish(statusChangedEvent, context.CancellationToken);
         Console.WriteLine(

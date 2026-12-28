@@ -27,4 +27,5 @@ public record OrderStatusChangedEvent(
     OrderStatus OldStatus,
     OrderStatus NewStatus,
     DateTime ChangedAt,
-    string? Reason = null);
+    string? Reason = null,
+    string CustomerName = "");

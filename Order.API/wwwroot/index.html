@@ -49,6 +49,16 @@
     .connection::before { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #d09418; content: ""; }
     .connection.connected::before { background: #24945c; }
     .connection.disconnected::before { background: #c44545; }
+    .realtime-note { margin: -7px 0 14px; color: #657187; font-size: 12px; }
+    .notification-history { max-height: 220px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+    .notification-history li { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; padding: 9px 0; border-top: 1px solid #edf0f5; font-size: 13px; }
+    .notification-history time { color: #657187; font-variant-numeric: tabular-nums; }
+    .notification-source { align-self: start; padding: 2px 6px; border-radius: 999px; color: #1556a0; background: #e2efff; font-size: 10px; font-weight: 700; }
+    .notification-details { grid-column: 2; color: #35445c; overflow-wrap: anywhere; }
+    .toast { position: fixed; z-index: 5; top: 20px; right: 20px; width: min(390px, calc(100vw - 32px)); padding: 15px 18px; border: 1px solid #b9dfc9; border-radius: 12px; color: #174b31; background: #effaf3; box-shadow: 0 8px 28px #1c355426; opacity: 0; pointer-events: none; transform: translateY(-10px); transition: opacity .2s, transform .2s; }
+    .toast.visible { opacity: 1; transform: translateY(0); }
+    .toast-title { display: block; margin-bottom: 4px; font-weight: 750; }
+    .toast-message { font-size: 13px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
     th, td { padding: 12px 10px; border-bottom: 1px solid #edf0f5; vertical-align: top; }
@@ -113,7 +123,7 @@
     <section class="card" aria-labelledby="orders-heading">
       <div class="section-heading">
         <h2 id="orders-heading">Danh sách đơn hàng</h2>
-        <span class="connection" id="connection-status">Đang kết nối thông báo…</span>
+        <span class="connection" id="connection-status">Đang kết nối</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -123,9 +133,20 @@
           <tbody id="orders-body"><tr><td class="empty" colspan="5">Đang tải đơn hàng…</td></tr></tbody>
         </table>
       </div>
+      <p class="realtime-note">Tự làm mới mỗi 2 giây chỉ là dự phòng; thông báo đẩy thời gian thực được đánh dấu SignalR.</p>
       <p class="notice" id="list-message" role="status" aria-live="polite"></p>
     </section>
+    <section class="card" aria-labelledby="notifications-heading">
+      <div class="section-heading"><h2 id="notifications-heading">Lịch sử thông báo thời gian thực (SignalR)</h2></div>
+      <ul class="notification-history" id="notification-history" aria-live="polite">
+        <li class="empty" id="notification-history-empty">Chưa nhận thông báo thời gian thực.</li>
+      </ul>
+    </section>
   </main>
+  <div class="toast" id="notification-toast" role="status" aria-live="assertive">
+    <span class="toast-title">Cập nhật đơn hàng · SignalR</span>
+    <span class="toast-message" id="toast-message"></span>
+  </div>
   <script>
     const form = document.getElementById("order-form");
     const productList = document.getElementById("product-list");
@@ -133,8 +154,13 @@
     const listMessage = document.getElementById("list-message");
     const ordersBody = document.getElementById("orders-body");
     const connectionStatus = document.getElementById("connection-status");
+    const notificationHistory = document.getElementById("notification-history");
+    const notificationToast = document.getElementById("notification-toast");
+    const toastMessage = document.getElementById("toast-message");
     const statusLabels = ["Chờ xử lý", "Đang xử lý", "Hoàn thành", "Thất bại"];
     const progressLabels = ["Chờ xử lý (Pending)", "Đang xử lý (Processing)", "Hoàn thành (Completed)", "Thất bại (Failed)"];
+    const realtimeStatuses = new Map();
+    let toastTimer;
 
     function addProductRow() {
       const row = document.createElement("div");
@@ -166,6 +192,83 @@
       element.style.color = isError ? "#a42e35" : "";
     }
 
+    function renderStatusCell(cell, status, statusText) {
+      const label = statusText || statusLabels[status] || "Không xác định";
+      const badge = document.createElement("span");
+      badge.className = `status status-${status}`;
+      badge.textContent = label;
+
+      const progress = document.createElement("ol");
+      progress.className = "progress";
+      progress.setAttribute("aria-label", `Tiến trình: ${progressLabels[status] || label}`);
+      const currentStep = status === 0 ? 0 : status === 1 ? 1 : 2;
+      const steps = [
+        progressLabels[0],
+        progressLabels[1],
+        progressLabels[status === 3 ? 3 : 2]
+      ];
+      for (const [stepIndex, stepLabel] of steps.entries()) {
+        const item = document.createElement("li");
+        item.className = "progress-step";
+        if (stepIndex < currentStep) item.classList.add("done");
+        if (stepIndex === currentStep) {
+          item.classList.add("current");
+          if (status === 3) item.classList.add("failed");
+          item.setAttribute("aria-current", "step");
+        }
+        const marker = document.createElement("span");
+        marker.className = "step-marker";
+        marker.textContent = stepIndex < currentStep ? "✓" : String(stepIndex + 1);
+        const labelElement = document.createElement("span");
+        labelElement.className = "step-label";
+        labelElement.textContent = stepLabel;
+        item.append(marker, labelElement);
+        progress.appendChild(item);
+      }
+      cell.replaceChildren(badge, progress);
+    }
+
+    function updateOrderStatusRow(orderId, status, statusText) {
+      const row = [...ordersBody.querySelectorAll("tr")].find(candidate =>
+        candidate.cells[0]?.textContent === orderId
+      );
+      if (!row) return false;
+      const statusCell = row.cells[4];
+      statusCell.className = "status-cell";
+      renderStatusCell(statusCell, status, statusText);
+      return true;
+    }
+
+    function showRealtimeNotification(update) {
+      const status = Number(update.status);
+      const statusText = update.statusText || statusLabels[status] || "Không xác định";
+      const receivedAt = new Date();
+      const receivedTime = receivedAt.toLocaleTimeString("vi-VN");
+      const details = `${receivedTime} · Đơn ${update.orderId} · ${statusText} · ${update.message || "Trạng thái đơn hàng đã được cập nhật."}`;
+
+      toastMessage.textContent = details;
+      notificationToast.classList.add("visible");
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => notificationToast.classList.remove("visible"), 5000);
+
+      document.getElementById("notification-history-empty")?.remove();
+      const item = document.createElement("li");
+      const time = document.createElement("time");
+      time.dateTime = receivedAt.toISOString();
+      time.textContent = receivedTime;
+      const source = document.createElement("span");
+      source.className = "notification-source";
+      source.textContent = "SignalR";
+      const content = document.createElement("span");
+      content.className = "notification-details";
+      content.textContent = `Đơn ${update.orderId} · ${statusText} · ${update.message || "Trạng thái đơn hàng đã được cập nhật."}`;
+      item.append(time, source, content);
+      notificationHistory.prepend(item);
+      while (notificationHistory.children.length > 20) {
+        notificationHistory.lastElementChild.remove();
+      }
+    }
+
     async function refreshOrders() {
       try {
         const response = await fetch("/orders", { cache: "no-store" });
@@ -182,11 +285,13 @@
         }
 
         for (const order of orders) {
+          const realtimeStatus = realtimeStatuses.get(order.id);
+          const status = realtimeStatus ? realtimeStatus.status : Number(order.status);
+          const statusText = realtimeStatus ? realtimeStatus.statusText : statusLabels[status];
           const row = document.createElement("tr");
           const products = (order.items || []).map(item =>
             `${item.productName} × ${item.quantity} — ${new Intl.NumberFormat("vi-VN").format(item.unitPrice)} đ`
           ).join("\n");
-          const status = Number(order.status);
           const cells = [
             order.id,
             order.customerName,
@@ -200,38 +305,7 @@
             if (index === 2) cell.style.whiteSpace = "pre-line";
             if (index === 4) {
               cell.className = "status-cell";
-              const badge = document.createElement("span");
-              badge.className = `status status-${status}`;
-              badge.textContent = cells[index];
-
-              const progress = document.createElement("ol");
-              progress.className = "progress";
-              progress.setAttribute("aria-label", `Tiến trình: ${progressLabels[status] || "Không xác định"}`);
-              const currentStep = status === 0 ? 0 : status === 1 ? 1 : 2;
-              const steps = [
-                progressLabels[0],
-                progressLabels[1],
-                progressLabels[status === 3 ? 3 : 2]
-              ];
-              for (const [stepIndex, stepLabel] of steps.entries()) {
-                const item = document.createElement("li");
-                item.className = "progress-step";
-                if (stepIndex < currentStep) item.classList.add("done");
-                if (stepIndex === currentStep) {
-                  item.classList.add("current");
-                  if (status === 3) item.classList.add("failed");
-                  item.setAttribute("aria-current", "step");
-                }
-                const marker = document.createElement("span");
-                marker.className = "step-marker";
-                marker.textContent = stepIndex < currentStep ? "✓" : String(stepIndex + 1);
-                const label = document.createElement("span");
-                label.className = "step-label";
-                label.textContent = stepLabel;
-                item.append(marker, label);
-                progress.appendChild(item);
-              }
-              cell.replaceChildren(badge, progress);
+              renderStatusCell(cell, status, statusText);
             }
             row.appendChild(cell);
           }
@@ -292,31 +366,46 @@
         .withAutomaticReconnect()
         .build();
       connection.on("OrderStatusChanged", update => {
-        console.info(`Đơn hàng ${update.orderId} đã cập nhật: ${statusLabels[Number(update.status)] || "Không xác định"}.`);
-        refreshOrders();
+        const status = Number(update.status);
+        const statusText = update.statusText || statusLabels[status] || "Không xác định";
+        realtimeStatuses.set(update.orderId, { status, statusText });
+        const updatedImmediately = updateOrderStatusRow(update.orderId, status, statusText);
+        showRealtimeNotification(update);
+        console.info(`SignalR: đơn hàng ${update.orderId} đã cập nhật: ${statusText}.`);
+        if (!updatedImmediately) refreshOrders();
       });
       connection.onreconnecting(() => {
-        connectionStatus.textContent = "Đang kết nối lại thông báo…";
-        connectionStatus.className = "connection";
+        connectionStatus.textContent = "Mất kết nối - đang thử kết nối lại";
+        connectionStatus.className = "connection disconnected";
       });
       connection.onreconnected(() => {
-        connectionStatus.textContent = "Đã kết nối thông báo thời gian thực";
+        connectionStatus.textContent = "Đã kết nối thời gian thực";
         connectionStatus.className = "connection connected";
       });
 
+      let reconnectTimer;
       async function connectToNotifications() {
+        connectionStatus.textContent = "Đang kết nối";
+        connectionStatus.className = "connection";
         try {
           await connection.start();
-          connectionStatus.textContent = "Đã kết nối thông báo thời gian thực";
+          connectionStatus.textContent = "Đã kết nối thời gian thực";
           connectionStatus.className = "connection connected";
           console.info("Đã kết nối dịch vụ thông báo.");
         } catch (error) {
-          connectionStatus.textContent = "Chưa kết nối được thông báo; vẫn tự làm mới mỗi 2 giây";
+          connectionStatus.textContent = "Mất kết nối - đang thử kết nối lại";
           connectionStatus.className = "connection disconnected";
           console.warn("Không thể kết nối dịch vụ thông báo; sẽ thử lại.", error);
-          window.setTimeout(connectToNotifications, 5000);
+          window.clearTimeout(reconnectTimer);
+          reconnectTimer = window.setTimeout(connectToNotifications, 5000);
         }
       }
+      connection.onclose(() => {
+        connectionStatus.textContent = "Mất kết nối - đang thử kết nối lại";
+        connectionStatus.className = "connection disconnected";
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(connectToNotifications, 5000);
+      });
       connectToNotifications();
     } else {
       connectionStatus.textContent = "Không tải được SignalR; danh sách vẫn tự làm mới mỗi 2 giây";
